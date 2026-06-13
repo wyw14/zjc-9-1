@@ -2,7 +2,9 @@ const express = require('express');
 const cors = require('cors');
 const multer = require('multer');
 const path = require('path');
+const fs = require('fs');
 const { v4: uuidv4 } = require('uuid');
+const sharp = require('sharp');
 const { readItems, writeItems, readExchanges, writeExchanges } = require('./storage');
 
 const app = express();
@@ -10,11 +12,16 @@ const PORT = 3001;
 
 app.use(cors());
 app.use(express.json());
-app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
+
+const UPLOADS_DIR = path.join(__dirname, 'uploads');
+
+if (!fs.existsSync(UPLOADS_DIR)) {
+  fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+}
 
 const storage = multer.diskStorage({
   destination: (req, file, cb) => {
-    cb(null, path.join(__dirname, 'uploads'));
+    cb(null, UPLOADS_DIR);
   },
   filename: (req, file, cb) => {
     const ext = path.extname(file.originalname);
@@ -23,6 +30,20 @@ const storage = multer.diskStorage({
 });
 
 const upload = multer({ storage });
+
+async function generateBlurredImage(originalPath) {
+  const parsed = path.parse(originalPath);
+  const blurredFilename = 'blur_' + parsed.name + parsed.ext;
+  const blurredPath = path.join(UPLOADS_DIR, blurredFilename);
+
+  await sharp(originalPath)
+    .blur(20)
+    .modulate({ brightness: 0.8 })
+    .jpeg({ quality: 60 })
+    .toFile(blurredPath);
+
+  return '/uploads/' + blurredFilename;
+}
 
 app.get('/api/items', (req, res) => {
   const { userId } = req.query;
@@ -36,7 +57,7 @@ app.get('/api/items', (req, res) => {
     id: item.id,
     category: item.category,
     mysteryTags: item.mysteryTags,
-    image: item.image,
+    image: item.blurredImage || item.image,
     createdAt: item.createdAt,
     status: item.status
   }));
@@ -117,22 +138,33 @@ app.get('/api/items/:id', (req, res) => {
     id: item.id,
     category: item.category,
     mysteryTags: item.mysteryTags,
-    image: item.image,
+    image: item.blurredImage || item.image,
     createdAt: item.createdAt,
     status: item.status,
     revealInfo: false
   });
 });
 
-app.post('/api/items', upload.single('image'), (req, res) => {
+app.post('/api/items', upload.single('image'), async (req, res) => {
   const { category, mysteryTags, realName, description, contact, ownerId, ownerName } = req.body;
 
   if (!category || !mysteryTags || !realName || !contact || !ownerId) {
+    if (req.file) {
+      fs.unlinkSync(req.file.path);
+    }
     return res.status(400).json({ error: '缺少必要字段' });
   }
 
   if (!req.file) {
     return res.status(400).json({ error: '请上传物品图片' });
+  }
+
+  let blurredImagePath;
+  try {
+    blurredImagePath = await generateBlurredImage(req.file.path);
+  } catch (err) {
+    console.error('生成模糊图片失败:', err);
+    blurredImagePath = '/uploads/' + req.file.filename;
   }
 
   const items = readItems();
@@ -143,7 +175,8 @@ app.post('/api/items', upload.single('image'), (req, res) => {
     realName,
     description: description || '',
     contact,
-    image: `/uploads/${req.file.filename}`,
+    image: '/uploads/' + req.file.filename,
+    blurredImage: blurredImagePath,
     ownerId,
     ownerName: ownerName || '匿名用户',
     status: 'available',
@@ -267,10 +300,86 @@ app.delete('/api/items/:id', (req, res) => {
     return res.status(400).json({ error: '物品正在交换中，无法删除' });
   }
 
+  const originalFilePath = path.join(UPLOADS_DIR, path.basename(item.image));
+  const blurredFilePath = item.blurredImage
+    ? path.join(UPLOADS_DIR, path.basename(item.blurredImage))
+    : null;
+
+  try {
+    if (fs.existsSync(originalFilePath)) fs.unlinkSync(originalFilePath);
+  } catch (e) { console.error('删除原图失败:', e); }
+
+  try {
+    if (blurredFilePath && fs.existsSync(blurredFilePath)) fs.unlinkSync(blurredFilePath);
+  } catch (e) { console.error('删除模糊图失败:', e); }
+
   items.splice(itemIndex, 1);
   writeItems(items);
 
   res.json({ message: '删除成功' });
+});
+
+app.get('/uploads/:filename', (req, res) => {
+  const { filename } = req.params;
+  const filePath = path.join(UPLOADS_DIR, filename);
+
+  if (!fs.existsSync(filePath)) {
+    return res.status(404).json({ error: '文件不存在' });
+  }
+
+  if (filename.startsWith('blur_')) {
+    return res.sendFile(filePath);
+  }
+
+  const items = readItems();
+  const item = items.find(i => path.basename(i.image) === filename);
+
+  if (!item) {
+    return res.status(404).json({ error: '文件不存在' });
+  }
+
+  const { userId } = req.query;
+
+  if (item.ownerId === userId) {
+    return res.sendFile(filePath);
+  }
+
+  const exchanges = readExchanges();
+  const relatedExchange = exchanges.find(e =>
+    (e.item1Id === item.id || e.item2Id === item.id) && e.status === 'completed'
+  );
+
+  if (relatedExchange) {
+    const isItem1Owner = relatedExchange.item1Owner === userId;
+    const isItem2Owner = relatedExchange.item2Owner === userId;
+    if (isItem1Owner || isItem2Owner) {
+      return res.sendFile(filePath);
+    }
+  }
+
+  if (item.blurredImage) {
+    const blurredFilename = path.basename(item.blurredImage);
+    const blurredPath = path.join(UPLOADS_DIR, blurredFilename);
+    if (fs.existsSync(blurredPath)) {
+      return res.sendFile(blurredPath);
+    }
+  }
+
+  generateBlurredImage(filePath).then(blurredUrl => {
+    item.blurredImage = blurredUrl;
+    const allItems = readItems();
+    const idx = allItems.findIndex(i => i.id === item.id);
+    if (idx !== -1) {
+      allItems[idx].blurredImage = blurredUrl;
+      writeItems(allItems);
+    }
+    const blurredFilename = path.basename(blurredUrl);
+    const blurredPath = path.join(UPLOADS_DIR, blurredFilename);
+    res.sendFile(blurredPath);
+  }).catch(err => {
+    console.error('动态生成模糊图失败:', err);
+    res.status(403).json({ error: '无权访问原图' });
+  });
 });
 
 app.listen(PORT, () => {

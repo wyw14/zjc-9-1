@@ -25,7 +25,7 @@
     <div v-else class="grid grid-3">
       <div v-for="item in items" :key="item.id" class="card" style="padding:0;overflow:hidden;">
         <div style="width:100%;height:200px;overflow:hidden;background:#f0f0f0;position:relative;">
-          <img :src="item.image" alt="物品图片"
+          <img :src="appendAuth(item.image)" alt="物品图片"
                style="width:100%;height:100%;object-fit:cover;"/>
           <div style="position:absolute;top:12px;right:12px;">
             <span :class="item.status === 'available' ? 'badge badge-available' : 'badge badge-exchanged'">
@@ -63,7 +63,7 @@
 
 <script setup>
 import { ref, onMounted } from 'vue'
-import { getMyItems, deleteItem } from '../api/index.js'
+import { getMyItems, deleteItem, appendAuth } from '../api/index.js'
 import { userStore } from '../store/user.js'
 
 const items = ref([])

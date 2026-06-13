@@ -28,7 +28,7 @@
           <div style="flex:1;text-align:center;">
             <p style="color:#667eea;font-weight:600;margin-bottom:8px;">我的物品</p>
             <div v-if="exc.myItem" style="display:flex;gap:12px;align-items:center;justify-content:center;">
-              <img :src="exc.myItem.image"
+              <img :src="appendAuth(exc.myItem.image)"
                    style="width:80px;height:80px;object-fit:cover;border-radius:8px;"/>
               <div style="text-align:left;">
                 <p style="font-weight:500;">{{ exc.myItem.realName }}</p>
@@ -46,7 +46,7 @@
           <div style="flex:1;text-align:center;">
             <p style="color:#f5576c;font-weight:600;margin-bottom:8px;">对方物品</p>
             <div v-if="exc.otherItem" style="display:flex;gap:12px;align-items:center;justify-content:center;">
-              <img :src="exc.otherItem.image"
+              <img :src="appendAuth(exc.otherItem.image)"
                    style="width:80px;height:80px;object-fit:cover;border-radius:8px;"/>
               <div style="text-align:left;">
                 <p style="font-weight:500;">{{ exc.otherItem.realName }}</p>
@@ -71,7 +71,7 @@
 
 <script setup>
 import { ref, onMounted } from 'vue'
-import { getMyExchanges } from '../api/index.js'
+import { getMyExchanges, appendAuth } from '../api/index.js'
 import { userStore } from '../store/user.js'
 
 const exchanges = ref([])

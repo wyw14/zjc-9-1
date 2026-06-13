@@ -70,14 +70,7 @@ body {
   margin: 2px;
 }
 
-.mystery-image {
-  filter: blur(15px) brightness(0.8);
-  transition: filter 0.5s;
-}
 
-.revealed-image {
-  filter: none;
-}
 
 input, select, textarea {
   width: 100%;

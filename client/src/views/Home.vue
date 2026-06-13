@@ -30,7 +30,7 @@
       >
         <div class="card" style="padding:0;overflow:hidden;cursor:pointer;">
           <div style="width:100%;height:200px;overflow:hidden;background:#f0f0f0;position:relative;">
-            <img :src="item.image" alt="盲盒图片" class="mystery-image"
+            <img :src="appendAuth(item.image)" alt="盲盒图片"
                  style="width:100%;height:100%;object-fit:cover;"/>
             <div style="position:absolute;top:12px;right:12px;">
               <span :class="item.status === 'available' ? 'badge badge-available' : 'badge badge-exchanged'">
@@ -57,7 +57,7 @@
 
 <script setup>
 import { ref, onMounted } from 'vue'
-import { getItems } from '../api/index.js'
+import { getItems, appendAuth } from '../api/index.js'
 import { userStore } from '../store/user.js'
 
 const items = ref([])

@@ -15,9 +15,8 @@
       <div>
         <div style="width:100%;aspect-ratio:1;border-radius:12px;overflow:hidden;background:#f0f0f0;">
           <img
-            :src="item.image"
+            :src="appendAuth(item.image)"
             alt="物品图片"
-            :class="item.revealInfo ? 'revealed-image' : 'mystery-image'"
             style="width:100%;height:100%;object-fit:cover;"/>
         </div>
         <div v-if="!item.revealInfo" style="margin-top:12px;text-align:center;color:#666;font-size:13px;">
@@ -69,7 +68,7 @@
              style="background:#f5f7fa;margin-bottom:20px;">
           <h4 style="margin-bottom:12px;">交换信息</h4>
           <div style="display:flex;gap:16px;align-items:center;">
-            <img :src="item.exchange.otherItem.image"
+            <img :src="appendAuth(item.exchange.otherItem.image)"
                  style="width:80px;height:80px;object-fit:cover;border-radius:8px;"/>
             <div style="flex:1;">
               <p style="font-weight:500;margin-bottom:4px;">{{ item.exchange.otherItem.realName }}</p>
@@ -122,7 +121,7 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
-import { getItemDetail, getMyItems, createExchange } from '../api/index.js'
+import { getItemDetail, getMyItems, createExchange, appendAuth } from '../api/index.js'
 import { userStore } from '../store/user.js'
 
 const route = useRoute()

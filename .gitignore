@@ -44,3 +44,5 @@ Thumbs.db
 *.sketch
 server/uploads/
 **/uploads/
+任务提示词.md
+**/任务提示词.md

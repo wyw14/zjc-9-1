@@ -1,9 +1,16 @@
 import axios from 'axios'
+import { userStore } from '../store/user.js'
 
 const api = axios.create({
   baseURL: '/api',
   timeout: 10000
 })
+
+export function appendAuth(imageUrl) {
+  if (!imageUrl) return imageUrl
+  const sep = imageUrl.includes('?') ? '&' : '?'
+  return imageUrl + sep + 'userId=' + userStore.user.id
+}
 
 export function getItems(userId) {
   return api.get('/items', { params: { userId } }).then(res => res.data)
