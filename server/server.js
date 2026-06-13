@@ -19,6 +19,24 @@ if (!fs.existsSync(UPLOADS_DIR)) {
   fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 }
 
+const PLACEHOLDER_IMAGE = `data:image/svg+xml;base64,` + Buffer.from(`
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600" viewBox="0 0 600 600">
+  <defs>
+    <linearGradient id="g" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#667eea"/>
+      <stop offset="100%" style="stop-color:#764ba2"/>
+    </linearGradient>
+  </defs>
+  <rect width="600" height="600" fill="url(#g)"/>
+  <g fill="white" opacity="0.8" font-family="Arial" text-anchor="middle">
+    <text x="300" y="260" font-size="120" font-weight="bold">?</text>
+    <text x="300" y="340" font-size="48">MYSTERY</text>
+    <text x="300" y="400" font-size="28" opacity="0.7">神秘盲盒</text>
+  </g>
+</svg>
+`).toString('base64');
+
 const storage = multer.diskStorage({
   destination: (req, file, cb) => {
     cb(null, UPLOADS_DIR);
@@ -31,9 +49,20 @@ const storage = multer.diskStorage({
 
 const upload = multer({ storage });
 
+function getPublicImage(item) {
+  if (item && item.blurredImage) {
+    const blurredFilename = path.basename(item.blurredImage);
+    const blurredPath = path.join(UPLOADS_DIR, blurredFilename);
+    if (fs.existsSync(blurredPath)) {
+      return item.blurredImage;
+    }
+  }
+  return PLACEHOLDER_IMAGE;
+}
+
 async function generateBlurredImage(originalPath) {
   const parsed = path.parse(originalPath);
-  const blurredFilename = 'blur_' + parsed.name + parsed.ext;
+  const blurredFilename = 'blur_' + parsed.name + '.jpg';
   const blurredPath = path.join(UPLOADS_DIR, blurredFilename);
 
   await sharp(originalPath)
@@ -41,6 +70,10 @@ async function generateBlurredImage(originalPath) {
     .modulate({ brightness: 0.8 })
     .jpeg({ quality: 60 })
     .toFile(blurredPath);
+
+  if (!fs.existsSync(blurredPath)) {
+    throw new Error('模糊图文件未生成');
+  }
 
   return '/uploads/' + blurredFilename;
 }
@@ -57,7 +90,7 @@ app.get('/api/items', (req, res) => {
     id: item.id,
     category: item.category,
     mysteryTags: item.mysteryTags,
-    image: item.blurredImage || item.image,
+    image: getPublicImage(item),
     createdAt: item.createdAt,
     status: item.status
   }));
@@ -138,7 +171,7 @@ app.get('/api/items/:id', (req, res) => {
     id: item.id,
     category: item.category,
     mysteryTags: item.mysteryTags,
-    image: item.blurredImage || item.image,
+    image: getPublicImage(item),
     createdAt: item.createdAt,
     status: item.status,
     revealInfo: false
@@ -150,7 +183,7 @@ app.post('/api/items', upload.single('image'), async (req, res) => {
 
   if (!category || !mysteryTags || !realName || !contact || !ownerId) {
     if (req.file) {
-      fs.unlinkSync(req.file.path);
+      try { fs.unlinkSync(req.file.path); } catch (e) {}
     }
     return res.status(400).json({ error: '缺少必要字段' });
   }
@@ -164,7 +197,8 @@ app.post('/api/items', upload.single('image'), async (req, res) => {
     blurredImagePath = await generateBlurredImage(req.file.path);
   } catch (err) {
     console.error('生成模糊图片失败:', err);
-    blurredImagePath = '/uploads/' + req.file.filename;
+    try { fs.unlinkSync(req.file.path); } catch (e) {}
+    return res.status(500).json({ error: '图片处理失败，请换一张图片重试' });
   }
 
   const items = readItems();
@@ -319,12 +353,12 @@ app.delete('/api/items/:id', (req, res) => {
   res.json({ message: '删除成功' });
 });
 
-app.get('/uploads/:filename', (req, res) => {
+app.get('/uploads/:filename', async (req, res) => {
   const { filename } = req.params;
   const filePath = path.join(UPLOADS_DIR, filename);
 
   if (!fs.existsSync(filePath)) {
-    return res.status(404).json({ error: '文件不存在' });
+    return res.redirect(PLACEHOLDER_IMAGE);
   }
 
   if (filename.startsWith('blur_')) {
@@ -335,7 +369,7 @@ app.get('/uploads/:filename', (req, res) => {
   const item = items.find(i => path.basename(i.image) === filename);
 
   if (!item) {
-    return res.status(404).json({ error: '文件不存在' });
+    return res.redirect(PLACEHOLDER_IMAGE);
   }
 
   const { userId } = req.query;
@@ -365,7 +399,8 @@ app.get('/uploads/:filename', (req, res) => {
     }
   }
 
-  generateBlurredImage(filePath).then(blurredUrl => {
+  try {
+    const blurredUrl = await generateBlurredImage(filePath);
     item.blurredImage = blurredUrl;
     const allItems = readItems();
     const idx = allItems.findIndex(i => i.id === item.id);
@@ -375,11 +410,11 @@ app.get('/uploads/:filename', (req, res) => {
     }
     const blurredFilename = path.basename(blurredUrl);
     const blurredPath = path.join(UPLOADS_DIR, blurredFilename);
-    res.sendFile(blurredPath);
-  }).catch(err => {
+    return res.sendFile(blurredPath);
+  } catch (err) {
     console.error('动态生成模糊图失败:', err);
-    res.status(403).json({ error: '无权访问原图' });
-  });
+    return res.redirect(PLACEHOLDER_IMAGE);
+  }
 });
 
 app.listen(PORT, () => {
